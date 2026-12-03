@@ -2,15 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <engine/protocol/wire.hpp>
 #include <engine/types.hpp>
-#include <type_traits>
 
 namespace engine::protocol::inbound {
 
-template <types::MessageType Tag> struct OrderMessage {
-    static constexpr types::MessageType kType{Tag};
+template <typename T>
+concept InboundWireMessage =
+    wire::WireMessage<T> && sizeof(T) == wire::kInboundMessageSize;
 
-    types::MessageType type{Tag};
+template <types::InboundMessageType Tag> struct OrderMessage {
+    static constexpr types::InboundMessageType kType{Tag};
+
+    types::InboundMessageType type{Tag};
     types::Side side{};
     types::TimeInForce tif{};
     std::byte _reserved0[1]{};
@@ -21,8 +25,8 @@ template <types::MessageType Tag> struct OrderMessage {
     std::int64_t price{};
 };
 
-using NewOrder = OrderMessage<types::MessageType::New>;
-using ModifyOrder = OrderMessage<types::MessageType::Modify>;
+using NewOrder = OrderMessage<types::InboundMessageType::New>;
+using ModifyOrder = OrderMessage<types::InboundMessageType::Modify>;
 
 static_assert(offsetof(NewOrder, type) == 0);
 static_assert(offsetof(NewOrder, side) == 1);
@@ -32,17 +36,11 @@ static_assert(offsetof(NewOrder, clientOrderId) == 8);
 static_assert(offsetof(NewOrder, instrumentId) == 16);
 static_assert(offsetof(NewOrder, quantity) == 20);
 static_assert(offsetof(NewOrder, price) == 24);
-static_assert(std::is_standard_layout_v<NewOrder>);
-static_assert(std::has_unique_object_representations_v<NewOrder>);
-static_assert(std::is_standard_layout_v<ModifyOrder>);
-static_assert(std::has_unique_object_representations_v<ModifyOrder>);
-static_assert(std::is_trivially_copyable_v<NewOrder>);
-static_assert(std::is_trivially_copyable_v<ModifyOrder>);
-static_assert(sizeof(NewOrder) == 32);
-static_assert(sizeof(ModifyOrder) == 32);
+static_assert(InboundWireMessage<NewOrder>);
+static_assert(InboundWireMessage<ModifyOrder>);
 
 struct CancelOrder {
-    types::MessageType type{types::MessageType::Cancel};
+    types::InboundMessageType type{types::InboundMessageType::Cancel};
     std::byte _reserved0[3]{};
     std::uint32_t clientId{};
     std::uint64_t clientOrderId{};
@@ -54,13 +52,10 @@ static_assert(offsetof(CancelOrder, type) == 0);
 static_assert(offsetof(CancelOrder, clientId) == 4);
 static_assert(offsetof(CancelOrder, clientOrderId) == 8);
 static_assert(offsetof(CancelOrder, instrumentId) == 16);
-static_assert(std::is_standard_layout_v<CancelOrder>);
-static_assert(std::has_unique_object_representations_v<CancelOrder>);
-static_assert(std::is_trivially_copyable_v<CancelOrder>);
-static_assert(sizeof(CancelOrder) == 32);
+static_assert(InboundWireMessage<CancelOrder>);
 
 struct SnapshotRequest {
-    types::MessageType type{types::MessageType::SnapshotRequest};
+    types::InboundMessageType type{types::InboundMessageType::SnapshotRequest};
     std::byte _reserved0[3]{};
     std::uint32_t instrumentId{};
     std::byte _reserved1[24]{};
@@ -68,8 +63,5 @@ struct SnapshotRequest {
 
 static_assert(offsetof(SnapshotRequest, type) == 0);
 static_assert(offsetof(SnapshotRequest, instrumentId) == 4);
-static_assert(std::is_standard_layout_v<SnapshotRequest>);
-static_assert(std::has_unique_object_representations_v<SnapshotRequest>);
-static_assert(std::is_trivially_copyable_v<SnapshotRequest>);
-static_assert(sizeof(SnapshotRequest) == 32);
+static_assert(InboundWireMessage<SnapshotRequest>);
 } // namespace engine::protocol::inbound
