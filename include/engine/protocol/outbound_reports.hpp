@@ -11,15 +11,9 @@ template <typename T>
 concept OutboundReportsWireMessage =
     wire::WireMessage<T> && sizeof(T) == wire::kOutboundReportMessageSize;
 
-struct ReportHeader {
-    types::OutboundReportsMessageType type{};
-    std::byte _reserved0[3]{};
-    std::uint32_t instrumentId{};
-    std::uint64_t sequence{};
-};
-
 struct Accepted {
-    ReportHeader header{.type = types::OutboundReportsMessageType::Accepted};
+    wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
+        .type = types::OutboundReportsMessageType::Accepted};
     std::uint64_t orderId{};
     std::uint64_t clientOrderId{};
     std::int64_t price{};
@@ -31,18 +25,9 @@ struct Accepted {
 
 static_assert(OutboundReportsWireMessage<Accepted>);
 
-struct Rejected {
-    ReportHeader header{.type = types::OutboundReportsMessageType::Rejected};
-    std::uint64_t clientOrderId{};
-    std::uint32_t clientId{};
-    types::RejectReason reason{};
-    std::byte _reserved0[35]{};
-};
-
-static_assert(OutboundReportsWireMessage<Rejected>);
-
 struct Fill {
-    ReportHeader header{.type = types::OutboundReportsMessageType::Fill};
+    wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
+        .type = types::OutboundReportsMessageType::Fill};
     std::int64_t fillPrice{};
     std::uint64_t clientOrderId{};
     std::uint64_t orderId{};
@@ -56,7 +41,8 @@ struct Fill {
 static_assert(OutboundReportsWireMessage<Fill>);
 
 struct Cancelled {
-    ReportHeader header{.type = types::OutboundReportsMessageType::Cancelled};
+    wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
+        .type = types::OutboundReportsMessageType::Cancelled};
     std::uint64_t clientOrderId{};
     std::uint64_t orderId{};
     std::uint32_t clientId{};
@@ -68,7 +54,8 @@ struct Cancelled {
 static_assert(OutboundReportsWireMessage<Cancelled>);
 
 struct Replaced {
-    ReportHeader header{.type = types::OutboundReportsMessageType::Replaced};
+    wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
+        .type = types::OutboundReportsMessageType::Replaced};
     std::uint64_t clientOrderId{};
     std::uint64_t orderId{};
     std::int64_t newPrice{};
@@ -81,18 +68,21 @@ struct Replaced {
 static_assert(OutboundReportsWireMessage<Replaced>);
 
 template <types::OutboundReportsMessageType Tag> struct RejectMessage {
-    ReportHeader header{.type = Tag};
+    wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
+        .type = Tag};
     std::uint64_t clientOrderId{};
     std::uint32_t clientId{};
     types::RejectReason reason{};
     std::byte _reserved0[35]{};
 };
 
+using Rejected = RejectMessage<types::OutboundReportsMessageType::Rejected>;
 using CancelReject =
     RejectMessage<types::OutboundReportsMessageType::CancelReject>;
 using ModifyReject =
     RejectMessage<types::OutboundReportsMessageType::ModifyReject>;
 
+static_assert(OutboundReportsWireMessage<Rejected>);
 static_assert(OutboundReportsWireMessage<CancelReject>);
 static_assert(OutboundReportsWireMessage<ModifyReject>);
 } // namespace engine::protocol::outbound::reports

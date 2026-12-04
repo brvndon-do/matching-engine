@@ -3,11 +3,11 @@
 #include <cstdint>
 
 namespace engine::types {
-enum class Side : std::uint8_t { Buy, Sell };
+enum class Side : std::uint8_t { Buy = 0, Sell = 1 };
 
 enum class TimeInForce : std::uint8_t {
-    Gfd,
-    Ioc,
+    Gfd = 0,
+    Ioc = 1,
 };
 
 // TODO: these message types are all on separate streams, so ambiguity is not a
@@ -33,21 +33,24 @@ enum class OutboundReportsMessageType : char {
 enum class OutboundMarketDataMessageType : char {
     Trade = 'T',
     LevelUpdate = 'U',
-    Snapshot = 'S'
+    SnapshotLevel = 'S',
+    SnapshotEnd = 'E'
 };
 
 enum class RejectReason : std::uint8_t {
-    UnknownInstrument,
-    UnknownOrder,
-    InvalidModify,
-    ZeroQuantity,
-    DuplicateOrderId,
-    PriceInvalid,
-    PriceOutOfBand,
-    PoolFull
+    UnknownInstrument = 0,
+    UnknownOrder = 1,
+    InvalidModify = 2,
+    InvalidSide = 3,
+    InvalidTif = 4,
+    ZeroQuantity = 5,
+    DuplicateOrderId = 6,
+    PriceInvalid = 7,
+    PriceOutOfBand = 8,
+    PoolFull = 9
 };
 
-enum class CancelReason : std::uint8_t { UserRequest, IocRemainder };
+enum class CancelReason : std::uint8_t { UserRequest = 0, IocRemainder = 1 };
 
 // TODO: move when phase 2 starts
 struct Order {
