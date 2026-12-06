@@ -9,7 +9,7 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(Catch2)
 
-add_executable(engine_tests test_hello.cpp)
+add_executable(engine_tests test_engine_protocol.cpp test_types.cpp)
 
 target_link_libraries(engine_tests PRIVATE engine_core engine_warnings Catch2::Catch2WithMain)
 

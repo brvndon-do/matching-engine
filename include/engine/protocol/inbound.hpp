@@ -19,10 +19,10 @@ template <types::InboundMessageType Tag> struct OrderMessage {
     types::TimeInForce tif{};
     std::byte _reserved0[1]{};
     std::uint32_t clientId{};
-    std::uint64_t clientOrderId{};
+    types::ClientOrderId clientOrderId{};
     std::uint32_t instrumentId{};
-    std::uint32_t quantity{};
-    std::int64_t price{};
+    types::Quantity quantity{};
+    types::Price price{};
 };
 
 using NewOrder = OrderMessage<types::InboundMessageType::New>;
@@ -43,7 +43,7 @@ struct CancelOrder {
     types::InboundMessageType type{types::InboundMessageType::Cancel};
     std::byte _reserved0[3]{};
     std::uint32_t clientId{};
-    std::uint64_t clientOrderId{};
+    types::ClientOrderId clientOrderId{};
     std::uint32_t instrumentId{};
     std::byte _reserved1[12]{};
 };

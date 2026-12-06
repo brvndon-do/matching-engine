@@ -1,5 +1,9 @@
 #pragma once
 
+// NOTE: clangd reports a compile error if this isn't included; used for
+// deducing the spaceship operator since the result is std:;strong_ordering, but
+// clangd also warns that this isn't used..
+#include <compare>
 #include <cstdint>
 
 namespace engine::types {
@@ -51,6 +55,27 @@ enum class RejectReason : std::uint8_t {
 };
 
 enum class CancelReason : std::uint8_t { UserRequest = 0, IocRemainder = 1 };
+
+// TODO: template this pattern if it gets repetitive
+struct Price {
+    std::int64_t value{};
+    auto operator<=>(const Price&) const = default;
+};
+
+struct Quantity {
+    std::uint32_t value{};
+    auto operator<=>(const Quantity&) const = default;
+};
+
+struct OrderId {
+    std::uint64_t value{};
+    auto operator<=>(const OrderId&) const = default;
+};
+
+struct ClientOrderId {
+    std::uint64_t value{};
+    auto operator<=>(const ClientOrderId&) const = default;
+};
 
 // TODO: move when phase 2 starts
 struct Order {

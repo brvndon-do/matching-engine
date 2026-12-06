@@ -14,10 +14,10 @@ concept OutboundMarketDataWireMessage =
 struct Trade {
     wire::OutboundMessageHeader<types::OutboundMarketDataMessageType> header{
         .type = types::OutboundMarketDataMessageType::Trade};
-    std::int64_t price{};
-    std::uint64_t restingOrderId{};
-    std::uint64_t aggressorOrderId{};
-    std::uint32_t quantity{};
+    types::Price price{};
+    types::OrderId restingOrderId{};
+    types::OrderId aggressorOrderId{};
+    types::Quantity quantity{};
     types::Side aggressorSide{};
     std::byte _reserved0[19]{};
 };
@@ -36,8 +36,9 @@ static_assert(OutboundMarketDataWireMessage<SnapshotEnd>);
 template <types::OutboundMarketDataMessageType Tag> struct UpdateMessage {
     wire::OutboundMessageHeader<types::OutboundMarketDataMessageType> header{
         .type = Tag};
-    std::int64_t price{};
-    std::uint64_t totalQuantity{};
+    types::Price price{};
+    std::uint64_t totalQuantity{}; // NOTE: deliberately left as std::uint64_t..
+                                   // maybe create a strong type for this?
     types::Side side{};
     std::byte _reserved0[31]{};
 };

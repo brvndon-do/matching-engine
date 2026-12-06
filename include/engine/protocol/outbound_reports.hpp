@@ -14,11 +14,11 @@ concept OutboundReportsWireMessage =
 struct Accepted {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = types::OutboundReportsMessageType::Accepted};
-    std::uint64_t orderId{};
-    std::uint64_t clientOrderId{};
-    std::int64_t price{};
+    types::ClientOrderId clientOrderId{};
+    types::OrderId orderId{};
+    types::Price price{};
     std::uint32_t clientId{};
-    std::uint32_t quantity{};
+    types::Quantity quantity{};
     types::Side side{};
     std::byte _reserved0[15]{};
 };
@@ -28,12 +28,12 @@ static_assert(OutboundReportsWireMessage<Accepted>);
 struct Fill {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = types::OutboundReportsMessageType::Fill};
-    std::int64_t fillPrice{};
-    std::uint64_t clientOrderId{};
-    std::uint64_t orderId{};
+    types::Price fillPrice{};
+    types::ClientOrderId clientOrderId{};
+    types::OrderId orderId{};
     std::uint32_t clientId{};
-    std::uint32_t fillQuantity{};
-    std::uint32_t leavesQuantity{};
+    types::Quantity fillQuantity{};
+    types::Quantity leavesQuantity{};
     std::uint8_t aggressorFlag{};
     std::byte _reserved0[11]{};
 };
@@ -43,10 +43,10 @@ static_assert(OutboundReportsWireMessage<Fill>);
 struct Cancelled {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = types::OutboundReportsMessageType::Cancelled};
-    std::uint64_t clientOrderId{};
-    std::uint64_t orderId{};
+    types::ClientOrderId clientOrderId{};
+    types::OrderId orderId{};
     std::uint32_t clientId{};
-    std::uint32_t cancelledQuantity{};
+    types::Quantity cancelledQuantity{};
     types::CancelReason reason{};
     std::byte _reserved0[23]{};
 };
@@ -56,11 +56,11 @@ static_assert(OutboundReportsWireMessage<Cancelled>);
 struct Replaced {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = types::OutboundReportsMessageType::Replaced};
-    std::uint64_t clientOrderId{};
-    std::uint64_t orderId{};
-    std::int64_t newPrice{};
+    types::ClientOrderId clientOrderId{};
+    types::OrderId orderId{};
+    types::Price newPrice{};
     std::uint32_t clientId{};
-    std::uint32_t newQuantity{};
+    types::Quantity newQuantity{};
     std::uint8_t priorityKept{};
     std::byte _reserved0[15]{};
 };
@@ -70,7 +70,7 @@ static_assert(OutboundReportsWireMessage<Replaced>);
 template <types::OutboundReportsMessageType Tag> struct RejectMessage {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = Tag};
-    std::uint64_t clientOrderId{};
+    types::ClientOrderId clientOrderId{};
     std::uint32_t clientId{};
     types::RejectReason reason{};
     std::byte _reserved0[35]{};
