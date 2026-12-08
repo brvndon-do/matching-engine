@@ -1,7 +1,7 @@
-#include "engine/book/events.hpp"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <engine/book/events.hpp>
 #include <engine/book/reference_book.hpp>
 #include <engine/types.hpp>
 #include <optional>
