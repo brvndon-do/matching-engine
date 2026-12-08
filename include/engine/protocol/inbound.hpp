@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <engine/protocol/wire.hpp>
 #include <engine/types.hpp>
 
@@ -18,9 +17,9 @@ template <types::InboundMessageType Tag> struct OrderMessage {
     types::Side side{};
     types::TimeInForce tif{};
     std::byte _reserved0[1]{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::ClientOrderId clientOrderId{};
-    std::uint32_t instrumentId{};
+    types::InstrumentId instrumentId{};
     types::Quantity quantity{};
     types::Price price{};
 };
@@ -42,9 +41,9 @@ static_assert(InboundWireMessage<ModifyOrder>);
 struct CancelOrder {
     types::InboundMessageType type{types::InboundMessageType::Cancel};
     std::byte _reserved0[3]{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::ClientOrderId clientOrderId{};
-    std::uint32_t instrumentId{};
+    types::InstrumentId instrumentId{};
     std::byte _reserved1[12]{};
 };
 
@@ -57,7 +56,7 @@ static_assert(InboundWireMessage<CancelOrder>);
 struct SnapshotRequest {
     types::InboundMessageType type{types::InboundMessageType::SnapshotRequest};
     std::byte _reserved0[3]{};
-    std::uint32_t instrumentId{};
+    types::InstrumentId instrumentId{};
     std::byte _reserved1[24]{};
 };
 

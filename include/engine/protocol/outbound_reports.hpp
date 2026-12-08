@@ -17,7 +17,7 @@ struct Accepted {
     types::ClientOrderId clientOrderId{};
     types::OrderId orderId{};
     types::Price price{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::Quantity quantity{};
     types::Side side{};
     std::byte _reserved0[15]{};
@@ -31,7 +31,7 @@ struct Fill {
     types::Price fillPrice{};
     types::ClientOrderId clientOrderId{};
     types::OrderId orderId{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::Quantity fillQuantity{};
     types::Quantity leavesQuantity{};
     std::uint8_t aggressorFlag{};
@@ -45,7 +45,7 @@ struct Cancelled {
         .type = types::OutboundReportsMessageType::Cancelled};
     types::ClientOrderId clientOrderId{};
     types::OrderId orderId{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::Quantity cancelledQuantity{};
     types::CancelReason reason{};
     std::byte _reserved0[23]{};
@@ -59,7 +59,7 @@ struct Replaced {
     types::ClientOrderId clientOrderId{};
     types::OrderId orderId{};
     types::Price newPrice{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::Quantity newQuantity{};
     std::uint8_t priorityKept{};
     std::byte _reserved0[15]{};
@@ -71,7 +71,7 @@ template <types::OutboundReportsMessageType Tag> struct RejectMessage {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
         .type = Tag};
     types::ClientOrderId clientOrderId{};
-    std::uint32_t clientId{};
+    types::ClientId clientId{};
     types::RejectReason reason{};
     std::byte _reserved0[35]{};
 };
