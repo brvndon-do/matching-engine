@@ -34,5 +34,24 @@ struct LevelUpdateEvent {
     types::Side side{};
 };
 
-using Event = std::variant<AcceptedEvent, RejectedEvent, LevelUpdateEvent>;
+struct FillEvent {
+    types::Price price{};
+    types::OrderId orderId{};
+    types::ClientOrderId clientOrderId{};
+    types::ClientId clientId{};
+    types::Quantity fillQuantity{};
+    types::Quantity leavesQuantity{};
+    bool isAggressor{};
+};
+
+struct TradeEvent {
+    types::Price price{};
+    types::OrderId restingOrderId{};
+    types::OrderId aggressorOrderId{};
+    types::Quantity quantity{};
+    types::Side aggressorSide{};
+};
+
+using Event = std::variant<AcceptedEvent, RejectedEvent, LevelUpdateEvent,
+                           FillEvent, TradeEvent>;
 } // namespace engine::book::events

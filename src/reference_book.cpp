@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -7,6 +8,69 @@
 #include <optional>
 
 namespace engine::book {
+template <typename TLevels>
+types::Quantity ReferenceBook::matchAgainst(
+    TLevels& levels, const events::NewOrderCommand& command,
+    types::OrderId aggressorId, std::vector<events::Event>& out) {
+    // match logic here
+    // FillEvent for incoming order (isAggressor)
+    // FillEvent for resting order (!isAggressor)
+    // TradeEvent
+    // LevelUpdateEvent
+
+    types::Quantity remaining{command.quantity};
+
+    while (remaining.value > 0 && !levels.empty() &&
+           !levels.key_comp()(command.price, levels.begin()->first)) {
+
+        // best level (levels.begin()), price at best (key of the map) ,oldest
+        // resting order (restingOrders.front())
+        const auto best{levels.begin()};
+        const types::Price tradePrice{best->first};
+        Level& level{best->second};
+        RestingOrder& resting{level.restingOrders.front()};
+
+        types::Quantity fillQuantity{std::min(remaining, resting.openQuantity)};
+        remaining -= fillQuantity;
+        resting.openQuantity -= fillQuantity;
+        level.total -= fillQuantity.value;
+
+        out.push_back(events::FillEvent{.price = tradePrice,
+                                        .orderId = aggressorId,
+                                        .clientOrderId = command.clientOrderId,
+                                        .clientId = command.clientId,
+                                        .fillQuantity = fillQuantity,
+                                        .leavesQuantity = remaining,
+                                        .isAggressor = true});
+        out.push_back(events::FillEvent{.price = tradePrice,
+                                        .orderId = resting.orderId,
+                                        .clientOrderId = resting.clientOrderId,
+                                        .clientId = resting.clientId,
+                                        .fillQuantity = fillQuantity,
+                                        .leavesQuantity = resting.openQuantity,
+                                        .isAggressor = false});
+        out.push_back(events::TradeEvent{.price = tradePrice,
+                                         .restingOrderId = resting.orderId,
+                                         .aggressorOrderId = aggressorId,
+                                         .quantity = fillQuantity,
+                                         .aggressorSide = command.side});
+        out.push_back(events::LevelUpdateEvent{
+            .price = tradePrice, .total = level.total, .side = resting.side});
+
+        // if resting order is filled
+        if (resting.openQuantity.value == 0) {
+            index_.erase({resting.clientOrderId, resting.clientId});
+            level.restingOrders.pop_front();
+        }
+
+        // erase from map if level is empty
+        if (level.restingOrders.empty())
+            levels.erase(best);
+    }
+
+    return remaining;
+}
+
 void ReferenceBook::add(const events::NewOrderCommand& command,
                         std::vector<events::Event>& out) {
     if (index_.contains({.clientOrderId = command.clientOrderId,
@@ -19,37 +83,45 @@ void ReferenceBook::add(const events::NewOrderCommand& command,
         return;
     }
 
+    types::OrderId orderId{nextOrderId_};
+    ++nextOrderId_.value;
+
     out.push_back(events::AcceptedEvent{.price = command.price,
-                                        .orderId = nextOrderId_,
+                                        .orderId = orderId,
                                         .clientOrderId = command.clientOrderId,
                                         .clientId = command.clientId,
                                         .quantity = command.quantity,
                                         .side = command.side});
 
-    Level& level{command.side == types::Side::Buy ? bids_[command.price]
-                                                  : asks_[command.price]};
-    auto restingOrderIter{level.restingOrders.insert(
-        level.restingOrders.end(),
-        RestingOrder{.price = command.price,
-                     .clientOrderId = command.clientOrderId,
-                     .orderId = nextOrderId_,
-                     .clientId = command.clientId,
-                     .openQuantity = command.quantity,
-                     .side = command.side})};
-    ++nextOrderId_.value;
-    level.total +=
-        command.quantity
-            .value; // NOTE: is there an operator to define that'll allow
-                    // arithmetic operations on the strong type itself?
+    types::Quantity remaining{command.side == types::Side::Buy
+                                  ? matchAgainst(asks_, command, orderId, out)
+                                  : matchAgainst(bids_, command, orderId, out)};
 
-    OrderKey key{.clientOrderId = command.clientOrderId,
-                 .clientId = command.clientId};
-    Locator locator{
-        .price = command.price, .iter = restingOrderIter, .side = command.side};
-    index_.insert({key, locator});
+    if (remaining.value > 0) {
+        Level& level{command.side == types::Side::Buy ? bids_[command.price]
+                                                      : asks_[command.price]};
+        auto restingOrderIter{level.restingOrders.insert(
+            level.restingOrders.end(),
+            RestingOrder{.price = command.price,
+                         .clientOrderId = command.clientOrderId,
+                         .orderId = orderId,
+                         .clientId = command.clientId,
+                         .openQuantity = remaining,
+                         .side = command.side})};
 
-    out.push_back(events::LevelUpdateEvent{
-        .price = command.price, .total = level.total, .side = command.side});
+        level.total += remaining.value;
+
+        OrderKey key{.clientOrderId = command.clientOrderId,
+                     .clientId = command.clientId};
+        Locator locator{.price = command.price,
+                        .iter = restingOrderIter,
+                        .side = command.side};
+        index_.insert({key, locator});
+
+        out.push_back(events::LevelUpdateEvent{.price = command.price,
+                                               .total = level.total,
+                                               .side = command.side});
+    }
 
 #ifndef NDEBUG
     checkInvariants();

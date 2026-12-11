@@ -34,7 +34,7 @@ struct Fill {
     types::ClientId clientId{};
     types::Quantity fillQuantity{};
     types::Quantity leavesQuantity{};
-    std::uint8_t aggressorFlag{};
+    std::uint8_t isAggressor{};
     std::byte _reserved0[11]{};
 };
 

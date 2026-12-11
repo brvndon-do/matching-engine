@@ -1,6 +1,6 @@
 #pragma once
 
-#include <compare>
+#include <compare> // IWYU pragma: keep
 #include <cstdint>
 #include <engine/book/events.hpp>
 #include <engine/types.hpp>
@@ -47,6 +47,11 @@ private:
     std::map<types::Price, Level, std::less<>> asks_;
     std::map<OrderKey, Locator> index_;
     types::OrderId nextOrderId_{1};
+
+    template <typename TLevels>
+    types::Quantity
+    matchAgainst(TLevels& levels, const events::NewOrderCommand& command,
+                 types::OrderId aggressorId, std::vector<events::Event>& out);
 
     // for debug builds only
     void checkInvariants() const;

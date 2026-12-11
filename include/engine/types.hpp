@@ -1,9 +1,10 @@
 #pragma once
 
+#include <cassert>
 // NOTE: clangd reports a compile error if this isn't included; used for
 // deducing the spaceship operator since the result is std:;strong_ordering, but
 // clangd also warns that this isn't used..
-#include <compare>
+#include <compare> // IWYU pragma: keep
 #include <concepts>
 #include <cstdint>
 
@@ -68,5 +69,26 @@ using OrderId = StrongType<struct OrderIdTag, std::uint64_t>;
 using ClientOrderId = StrongType<struct ClientOrderIdTag, std::uint64_t>;
 using ClientId = StrongType<struct ClientIdTag, std::uint32_t>;
 using InstrumentId = StrongType<struct InstrumentIdTag, std::uint32_t>;
+
+inline constexpr Quantity& operator+=(Quantity& lhs, Quantity rhs) {
+    lhs.value += rhs.value;
+
+    return lhs;
+}
+
+inline constexpr Quantity& operator-=(Quantity& lhs, Quantity rhs) {
+    assert(lhs.value >= rhs.value && "quantity underflow");
+    lhs.value -= rhs.value;
+
+    return lhs;
+}
+
+inline constexpr Quantity operator+(Quantity lhs, Quantity rhs) {
+    return lhs += rhs;
+}
+
+inline constexpr Quantity operator-(Quantity lhs, Quantity rhs) {
+    return lhs -= rhs;
+}
 
 } // namespace engine::types
