@@ -144,3 +144,188 @@ TEST_CASE("engine::reference_book add resting orders", "[reference_book]") {
         CHECK(rb.levelTotal(types::Side::Buy, {100}) == 30);
     }
 }
+
+TEST_CASE("engine::reference_book matching", "[reference_book]") {
+    const types::Price price{100};
+
+    book::ReferenceBook rb{};
+    std::vector<events::Event> out;
+
+    SECTION("exact fill") {
+        const types::Quantity quantity{10};
+
+        // sell of 10 at 100 (order id 1)
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, quantity), out);
+        out.clear(); // clears the event stream after sell order
+        // buy of 10 at 100 (order id 2)
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, quantity), out);
+
+        // Accepted, Fill (buy), Fill (sell), Trade, LevelUpdate
+        REQUIRE(out.size() == 5);
+        eventAt<events::AcceptedEvent>(out, 0);
+        const auto& fillBuy{eventAt<events::FillEvent>(out, 1)};
+        const auto& fillSell{eventAt<events::FillEvent>(out, 2)};
+        const auto& trade{eventAt<events::TradeEvent>(out, 3)};
+        const auto& levelUpdate{eventAt<events::LevelUpdateEvent>(out, 4)};
+
+        CHECK(fillBuy.orderId == types::OrderId{2});
+        CHECK(fillBuy.clientId == types::ClientId{2});
+        CHECK(fillBuy.clientOrderId == types::ClientOrderId{3});
+        CHECK(fillBuy.price == price);
+        CHECK(fillBuy.fillQuantity == quantity);
+        CHECK(fillBuy.leavesQuantity == types::Quantity{0});
+        CHECK(fillBuy.isAggressor == true);
+
+        CHECK(fillSell.orderId == types::OrderId{1});
+        CHECK(fillSell.clientId == types::ClientId{1});
+        CHECK(fillSell.clientOrderId == types::ClientOrderId{2});
+        CHECK(fillSell.price == price);
+        CHECK(fillSell.fillQuantity == quantity);
+        CHECK(fillSell.leavesQuantity == types::Quantity{0});
+        CHECK(fillSell.isAggressor == false);
+
+        CHECK(trade.price == price);
+        CHECK(trade.quantity == quantity);
+        CHECK(trade.restingOrderId == types::OrderId{1});
+        CHECK(trade.aggressorOrderId == types::OrderId{2});
+        CHECK(trade.aggressorSide == types::Side::Buy);
+
+        CHECK(levelUpdate.side == types::Side::Sell);
+        CHECK(levelUpdate.price == price);
+        CHECK(levelUpdate.total == 0);
+
+        // both orders are gone: the book is empty
+        CHECK(rb.bestBid() == std::nullopt);
+        CHECK(rb.bestAsk() == std::nullopt);
+    }
+
+    SECTION("partial fill of the resting order") {
+        // sell of 10 at 100
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {10}), out);
+        out.clear();
+        // buy of 4 at 100
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {4}), out);
+
+        // no second LevelUpdate: the buy was fully filled and did not rest
+        REQUIRE(out.size() == 5);
+        CHECK(eventAt<events::FillEvent>(out, 1).leavesQuantity ==
+              types::Quantity{0});
+        CHECK(eventAt<events::FillEvent>(out, 2).leavesQuantity ==
+              types::Quantity{6});
+        CHECK(eventAt<events::LevelUpdateEvent>(out, 4).total == 6);
+
+        CHECK(rb.bestBid() == std::nullopt);
+        CHECK(rb.bestAsk() == price);
+        CHECK(rb.levelTotal(types::Side::Sell, price) == 6);
+    }
+
+    SECTION("leftover rests") {
+        // sell of 4 at 100
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {4}), out);
+        out.clear();
+        // buy of 100 at 100
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {100}), out);
+
+        // Accepted, Fill, Fill, Trade, LevelUpdate (sell, 0), LevelUpdate (buy)
+        REQUIRE(out.size() == 6);
+        const auto& sellUpdate{eventAt<events::LevelUpdateEvent>(out, 4)};
+        CHECK(sellUpdate.side == types::Side::Sell);
+        CHECK(sellUpdate.total == 0);
+
+        const auto& buyUpdate{eventAt<events::LevelUpdateEvent>(out, 5)};
+        CHECK(buyUpdate.side == types::Side::Buy);
+        CHECK(buyUpdate.price == price);
+        CHECK(buyUpdate.total == 96);
+
+        CHECK(rb.bestBid() == price);
+        CHECK(rb.bestAsk() == std::nullopt);
+        CHECK(rb.levelTotal(types::Side::Buy, price) == 96);
+    }
+
+    SECTION("trade happens at the resting price") {
+        const types::Price buyPrice{105};
+        const types::Price& sellPrice{price};
+
+        // sell of 10 at 100
+        rb.add(makeOrder(types::Side::Sell, sellPrice, {2}, {3}, {10}), out);
+        out.clear();
+        // buy of 10 at 105
+        rb.add(makeOrder(types::Side::Buy, buyPrice, {1}, {2}, {10}), out);
+
+        REQUIRE(out.size() == 5);
+        CHECK(eventAt<events::FillEvent>(out, 1).price == sellPrice);
+        CHECK(eventAt<events::FillEvent>(out, 2).price == sellPrice);
+        CHECK(eventAt<events::TradeEvent>(out, 3).price == sellPrice);
+
+        // the buy was fully filled, so nothing rests at 105
+        CHECK(rb.bestBid() == std::nullopt);
+    }
+
+    SECTION("walk several levels") {
+        // asks at 100, 101, 102
+        rb.add(makeOrder(types::Side::Sell, {100}, {1}, {2}, {2}), out);
+        rb.add(makeOrder(types::Side::Sell, {101}, {2}, {3}, {3}), out);
+        rb.add(makeOrder(types::Side::Sell, {102}, {3}, {4}, {10}), out);
+
+        out.clear();
+
+        // buy of 6 at 101. should fill 2 at 100 and 3 at 101, with 1 left
+        // remaining. ask 102 is not filled because it does not cross.
+        rb.add(makeOrder(types::Side::Buy, {101}, {4}, {5}, {6}), out);
+
+        // Accepted, 4 events per match (x2), LevelUpdate for the resting buy
+        REQUIRE(out.size() == 10);
+
+        const auto& firstTrade{eventAt<events::TradeEvent>(out, 3)};
+        CHECK(firstTrade.price == types::Price{100});
+        CHECK(firstTrade.quantity == types::Quantity{2});
+
+        const auto& secondTrade{eventAt<events::TradeEvent>(out, 7)};
+        CHECK(secondTrade.price == types::Price{101});
+        CHECK(secondTrade.quantity == types::Quantity{3});
+
+        CHECK(rb.bestBid() == types::Price{101});
+        CHECK(rb.bestAsk() == types::Price{102});
+
+        CHECK(rb.levelTotal(types::Side::Buy, {101}) == 1);
+        CHECK(rb.levelTotal(types::Side::Sell, {102}) == 10);
+    }
+
+    SECTION("oldest first") {
+        // 2 sells at 100; the first one added is filled
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        rb.add(makeOrder(types::Side::Sell, price, {2}, {3}, {1}), out);
+
+        out.clear();
+
+        rb.add(makeOrder(types::Side::Buy, price, {4}, {5}, {1}), out);
+
+        // the resting Fill belongs to the first sell: clientId 1,
+        // clientOrderId 2
+        REQUIRE(out.size() == 5);
+        const auto& fillSell{eventAt<events::FillEvent>(out, 2)};
+
+        CHECK(fillSell.clientId == types::ClientId{1});
+        CHECK(fillSell.clientOrderId == types::ClientOrderId{2});
+
+        // the second sell is still resting
+        CHECK(rb.levelTotal(types::Side::Sell, price) == 1);
+    }
+
+    SECTION("filled order's Id can be reused") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {1}), out);
+
+        out.clear();
+
+        // same (clientId, clientOrderId) is accepted again; only live orders
+        // count as duplicates
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+
+        // a reused client id still gets a fresh engine order id
+        CHECK(eventAt<events::AcceptedEvent>(out, 0).orderId ==
+              types::OrderId{3});
+
+        CHECK(rb.levelTotal(types::Side::Sell, price) == 1);
+    }
+}
