@@ -13,17 +13,17 @@ namespace types = engine::types;
 
 namespace {
 
-// builds GFD order
-events::NewOrderCommand makeOrder(types::Side side, types::Price price,
-                                  types::ClientId clientId,
-                                  types::ClientOrderId clientOrderId,
-                                  types::Quantity quantity) {
+// builds order
+events::NewOrderCommand
+makeOrder(types::Side side, types::Price price, types::ClientId clientId,
+          types::ClientOrderId clientOrderId, types::Quantity quantity,
+          types::TimeInForce tif = types::TimeInForce::Gfd) {
     return {.price = price,
             .clientOrderId = clientOrderId,
             .clientId = clientId,
             .quantity = quantity,
             .side = side,
-            .tif = types::TimeInForce::Gfd};
+            .tif = tif};
 }
 
 template <typename T>
@@ -327,5 +327,125 @@ TEST_CASE("engine::reference_book matching", "[reference_book]") {
               types::OrderId{3});
 
         CHECK(rb.levelTotal(types::Side::Sell, price) == 1);
+    }
+
+    SECTION("tests sell as the aggressor") {
+        // bids at 99 and 100; the worse price is added first
+        rb.add(makeOrder(types::Side::Buy, {99}, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, {100}, {2}, {3}, {5}), out);
+
+        out.clear();
+
+        // sell of 7 at 99. should fill 5 at 100, then 2 at 99
+        rb.add(makeOrder(types::Side::Sell, {99}, {3}, {4}, {7}), out);
+
+        // Accepted, 4 events per match (x2); the sell is filled, so no rest
+        REQUIRE(out.size() == 9);
+
+        const auto& firstTrade{eventAt<events::TradeEvent>(out, 3)};
+        CHECK(firstTrade.price == types::Price{100});
+        CHECK(firstTrade.quantity == types::Quantity{5});
+        CHECK(firstTrade.restingOrderId == types::OrderId{2});
+        CHECK(firstTrade.aggressorOrderId == types::OrderId{3});
+        CHECK(firstTrade.aggressorSide == types::Side::Sell);
+
+        const auto& firstUpdate{eventAt<events::LevelUpdateEvent>(out, 4)};
+        CHECK(firstUpdate.side == types::Side::Buy);
+        CHECK(firstUpdate.price == types::Price{100});
+        CHECK(firstUpdate.total == 0);
+
+        const auto& secondTrade{eventAt<events::TradeEvent>(out, 7)};
+        CHECK(secondTrade.price == types::Price{99});
+        CHECK(secondTrade.quantity == types::Quantity{2});
+        CHECK(secondTrade.restingOrderId == types::OrderId{1});
+        CHECK(secondTrade.aggressorSide == types::Side::Sell);
+
+        const auto& secondUpdate{eventAt<events::LevelUpdateEvent>(out, 8)};
+        CHECK(secondUpdate.side == types::Side::Buy);
+        CHECK(secondUpdate.price == types::Price{99});
+        CHECK(secondUpdate.total == 3);
+
+        CHECK(rb.bestBid() == types::Price{99});
+        CHECK(rb.bestAsk() == std::nullopt);
+        CHECK(rb.levelTotal(types::Side::Buy, {99}) == 3);
+    }
+}
+
+TEST_CASE("engine::reference_book handle ioc", "[reference_book]") {
+    const types::Price price{100};
+
+    book::ReferenceBook rb{};
+    std::vector<events::Event> out;
+
+    SECTION("fully filled") {
+        // add gfd order
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        out.clear();
+        // add ioc order
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {1},
+                         types::TimeInForce::Ioc),
+               out);
+
+        REQUIRE(out.size() == 5);
+    }
+
+    SECTION("partly filled") {
+        // add gfd order
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {5}), out);
+        out.clear();
+        // add ioc order
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {10},
+                         types::TimeInForce::Ioc),
+               out);
+
+        REQUIRE(out.size() == 6);
+
+        const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 5)};
+        CHECK(cancelledEvent.cancelledQuantity == types::Quantity{5});
+        CHECK(cancelledEvent.reason == types::CancelReason::IocRemainder);
+        CHECK(rb.bestBid() == std::nullopt);
+    }
+
+    SECTION("doesn't cross") {
+        types::Price sellPrice{105};
+
+        // add gfd order
+        rb.add(makeOrder(types::Side::Sell, sellPrice, {1}, {2}, {5}), out);
+        out.clear();
+        // add ioc order
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {10},
+                         types::TimeInForce::Ioc),
+               out);
+
+        REQUIRE(out.size() == 2);
+
+        eventAt<events::AcceptedEvent>(out, 0);
+        const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 1)};
+        CHECK(cancelledEvent.cancelledQuantity == types::Quantity{10});
+        CHECK(rb.levelTotal(types::Side::Sell, sellPrice) == 5);
+    }
+
+    SECTION("cancelled ioc order's Id can be reused") {
+        types::Price sellPrice{105};
+
+        // add gfd order
+        rb.add(makeOrder(types::Side::Sell, sellPrice, {1}, {2}, {2}), out);
+        // add ioc order
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {1},
+                         types::TimeInForce::Ioc),
+               out);
+
+        out.clear();
+
+        // same (clientId, clientOrderId) is accepted again; only live orders
+        // count as duplicates
+        rb.add(makeOrder(types::Side::Buy, sellPrice, {2}, {3}, {1},
+                         types::TimeInForce::Ioc),
+               out);
+
+        CHECK(eventAt<events::AcceptedEvent>(out, 0).orderId ==
+              types::OrderId{3});
+
+        CHECK(rb.levelTotal(types::Side::Sell, sellPrice) == 1);
     }
 }

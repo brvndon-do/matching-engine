@@ -53,6 +53,11 @@ private:
     matchAgainst(TLevels& levels, const events::NewOrderCommand& command,
                  types::OrderId aggressorId, std::vector<events::Event>& out);
 
+    void restOrder(const events::NewOrderCommand& command,
+                   const types::OrderId orderId,
+                   const types::Quantity remaining,
+                   std::vector<events::Event>& out);
+
     // for debug builds only
     void checkInvariants() const;
 

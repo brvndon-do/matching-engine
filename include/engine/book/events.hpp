@@ -52,6 +52,14 @@ struct TradeEvent {
     types::Side aggressorSide{};
 };
 
+struct CancelledEvent {
+    types::OrderId orderId{};
+    types::ClientOrderId clientOrderId{};
+    types::ClientId clientId{};
+    types::Quantity cancelledQuantity{};
+    types::CancelReason reason{};
+};
+
 using Event = std::variant<AcceptedEvent, RejectedEvent, LevelUpdateEvent,
-                           FillEvent, TradeEvent>;
+                           FillEvent, TradeEvent, CancelledEvent>;
 } // namespace engine::book::events

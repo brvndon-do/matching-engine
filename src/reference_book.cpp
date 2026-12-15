@@ -71,6 +71,33 @@ types::Quantity ReferenceBook::matchAgainst(
     return remaining;
 }
 
+void ReferenceBook::restOrder(const events::NewOrderCommand& command,
+                              const types::OrderId orderId,
+                              const types::Quantity remaining,
+                              std::vector<events::Event>& out) {
+    Level& level{command.side == types::Side::Buy ? bids_[command.price]
+                                                  : asks_[command.price]};
+    auto restingOrderIter{level.restingOrders.insert(
+        level.restingOrders.end(),
+        RestingOrder{.price = command.price,
+                     .clientOrderId = command.clientOrderId,
+                     .orderId = orderId,
+                     .clientId = command.clientId,
+                     .openQuantity = remaining,
+                     .side = command.side})};
+
+    level.total += remaining.value;
+
+    OrderKey key{.clientOrderId = command.clientOrderId,
+                 .clientId = command.clientId};
+    Locator locator{
+        .price = command.price, .iter = restingOrderIter, .side = command.side};
+    index_.insert({key, locator});
+
+    out.push_back(events::LevelUpdateEvent{
+        .price = command.price, .total = level.total, .side = command.side});
+}
+
 void ReferenceBook::add(const events::NewOrderCommand& command,
                         std::vector<events::Event>& out) {
     if (index_.contains({.clientOrderId = command.clientOrderId,
@@ -98,29 +125,15 @@ void ReferenceBook::add(const events::NewOrderCommand& command,
                                   : matchAgainst(bids_, command, orderId, out)};
 
     if (remaining.value > 0) {
-        Level& level{command.side == types::Side::Buy ? bids_[command.price]
-                                                      : asks_[command.price]};
-        auto restingOrderIter{level.restingOrders.insert(
-            level.restingOrders.end(),
-            RestingOrder{.price = command.price,
-                         .clientOrderId = command.clientOrderId,
-                         .orderId = orderId,
-                         .clientId = command.clientId,
-                         .openQuantity = remaining,
-                         .side = command.side})};
-
-        level.total += remaining.value;
-
-        OrderKey key{.clientOrderId = command.clientOrderId,
-                     .clientId = command.clientId};
-        Locator locator{.price = command.price,
-                        .iter = restingOrderIter,
-                        .side = command.side};
-        index_.insert({key, locator});
-
-        out.push_back(events::LevelUpdateEvent{.price = command.price,
-                                               .total = level.total,
-                                               .side = command.side});
+        if (command.tif == types::TimeInForce::Ioc)
+            out.push_back(events::CancelledEvent{
+                .orderId = orderId,
+                .clientOrderId = command.clientOrderId,
+                .clientId = command.clientId,
+                .cancelledQuantity = remaining,
+                .reason = types::CancelReason::IocRemainder});
+        else // tif == Gfd
+            restOrder(command, orderId, remaining, out);
     }
 
 #ifndef NDEBUG
