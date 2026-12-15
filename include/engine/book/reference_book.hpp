@@ -53,6 +53,10 @@ private:
     matchAgainst(TLevels& levels, const events::NewOrderCommand& command,
                  types::OrderId aggressorId, std::vector<events::Event>& out);
 
+    template <typename TLevels>
+    void removeOrder(TLevels& levels, const Locator& locator,
+                     std::vector<events::Event>& out);
+
     void restOrder(const events::NewOrderCommand& command,
                    const types::OrderId orderId,
                    const types::Quantity remaining,
@@ -74,6 +78,9 @@ public:
 
     void add(const events::NewOrderCommand& command,
              std::vector<events::Event>& out);
+
+    void cancel(const events::CancelOrderCommand& command,
+                std::vector<events::Event>& out);
 
     [[nodiscard]] std::optional<types::Price> bestBid() const;
     [[nodiscard]] std::optional<types::Price> bestAsk() const;

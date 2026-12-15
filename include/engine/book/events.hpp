@@ -13,6 +13,11 @@ struct NewOrderCommand {
     types::TimeInForce tif{};
 };
 
+struct CancelOrderCommand {
+    types::ClientOrderId clientOrderId{};
+    types::ClientId clientId{};
+};
+
 struct AcceptedEvent {
     types::Price price{};
     types::OrderId orderId{};
@@ -60,6 +65,13 @@ struct CancelledEvent {
     types::CancelReason reason{};
 };
 
-using Event = std::variant<AcceptedEvent, RejectedEvent, LevelUpdateEvent,
-                           FillEvent, TradeEvent, CancelledEvent>;
+struct CancelRejectedEvent {
+    types::ClientOrderId clientOrderId{};
+    types::ClientId clientId{};
+    types::RejectReason reason{};
+};
+
+using Event =
+    std::variant<AcceptedEvent, RejectedEvent, LevelUpdateEvent, FillEvent,
+                 TradeEvent, CancelledEvent, CancelRejectedEvent>;
 } // namespace engine::book::events

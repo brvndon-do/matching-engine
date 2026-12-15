@@ -71,6 +71,25 @@ types::Quantity ReferenceBook::matchAgainst(
     return remaining;
 }
 
+template <typename TLevels>
+void ReferenceBook::removeOrder(TLevels& levels, const Locator& locator,
+                                std::vector<events::Event>& out) {
+    const auto levelIter{levels.find(locator.price)};
+    assert(levelIter != levels.end());
+    Level& level{levelIter->second};
+
+    level.total -= locator.iter->openQuantity.value;
+
+    index_.erase({locator.iter->clientOrderId, locator.iter->clientId});
+    level.restingOrders.erase(locator.iter);
+
+    out.push_back(events::LevelUpdateEvent{
+        .price = locator.price, .total = level.total, .side = locator.side});
+
+    if (level.restingOrders.empty())
+        levels.erase(levelIter);
+}
+
 void ReferenceBook::restOrder(const events::NewOrderCommand& command,
                               const types::OrderId orderId,
                               const types::Quantity remaining,
@@ -135,6 +154,40 @@ void ReferenceBook::add(const events::NewOrderCommand& command,
         else // tif == Gfd
             restOrder(command, orderId, remaining, out);
     }
+
+#ifndef NDEBUG
+    checkInvariants();
+#endif
+}
+
+void ReferenceBook::cancel(const events::CancelOrderCommand& command,
+                           std::vector<events::Event>& out) {
+    OrderKey key{.clientOrderId = command.clientOrderId,
+                 .clientId = command.clientId};
+
+    auto indexIter{index_.find(key)};
+    if (indexIter == index_.end()) {
+        out.push_back(events::CancelRejectedEvent{
+            .clientOrderId = command.clientOrderId,
+            .clientId = command.clientId,
+            .reason = types::RejectReason::UnknownOrder});
+
+        return;
+    }
+
+    Locator locator{indexIter->second};
+
+    out.push_back(
+        events::CancelledEvent{.orderId = locator.iter->orderId,
+                               .clientOrderId = command.clientOrderId,
+                               .clientId = command.clientId,
+                               .cancelledQuantity = locator.iter->openQuantity,
+                               .reason = types::CancelReason::UserRequest});
+
+    if (locator.side == types::Side::Buy)
+        removeOrder(bids_, locator, out);
+    else
+        removeOrder(asks_, locator, out);
 
 #ifndef NDEBUG
     checkInvariants();

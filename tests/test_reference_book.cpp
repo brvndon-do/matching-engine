@@ -26,6 +26,12 @@ makeOrder(types::Side side, types::Price price, types::ClientId clientId,
             .tif = tif};
 }
 
+// builds cancel order
+events::CancelOrderCommand cancelOrder(types::ClientId clientId,
+                                       types::ClientOrderId clientOrderId) {
+    return {.clientOrderId = clientOrderId, .clientId = clientId};
+}
+
 template <typename T>
 const T& eventAt(const std::vector<events::Event>& out, std::size_t index) {
     REQUIRE(index < out.size());
@@ -447,5 +453,131 @@ TEST_CASE("engine::reference_book handle ioc", "[reference_book]") {
               types::OrderId{3});
 
         CHECK(rb.levelTotal(types::Side::Sell, sellPrice) == 1);
+    }
+}
+
+TEST_CASE("engine::reference_book cancel", "[reference_book]") {
+    const types::Price price{100};
+
+    book::ReferenceBook rb{};
+    std::vector<events::Event> out;
+
+    SECTION("only order at a price") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {10}), out);
+        out.clear();
+        rb.cancel(cancelOrder({1}, {2}), out);
+
+        REQUIRE(out.size() == 2);
+
+        const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 0)};
+        CHECK(cancelledEvent.reason == types::CancelReason::UserRequest);
+
+        const auto& levelUpdate{eventAt<events::LevelUpdateEvent>(out, 1)};
+        CHECK(levelUpdate.total == 0);
+
+        CHECK(rb.bestBid() == std::nullopt);
+    }
+
+    SECTION("cancel middle of 3 orders at one price") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        rb.add(makeOrder(types::Side::Sell, price, {2}, {3}, {1}), out);
+        rb.add(makeOrder(types::Side::Sell, price, {3}, {4}, {1}), out);
+
+        REQUIRE(rb.levelTotal(types::Side::Sell, price) == 3);
+
+        // clear 2nd (middle) order
+        rb.cancel(cancelOrder({2}, {3}), out);
+
+        REQUIRE(rb.levelTotal(types::Side::Sell, price) == 2);
+
+        out.clear();
+
+        // fill orders
+        rb.add(makeOrder(types::Side::Buy, price, {4}, {5}, {2}), out);
+        const auto& fillEventFirst{eventAt<events::FillEvent>(out, 2)};
+        const auto& fillEventLast{eventAt<events::FillEvent>(out, 6)};
+
+        CHECK(fillEventFirst.clientId == types::ClientId{1});
+        CHECK(fillEventFirst.clientOrderId == types::ClientOrderId{2});
+
+        CHECK(fillEventLast.clientId == types::ClientId{3});
+        CHECK(fillEventLast.clientOrderId == types::ClientOrderId{4});
+    }
+
+    SECTION("partly filled order") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {3}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {2}), out);
+        out.clear();
+
+        // cancels order; expect open amount is 1
+        rb.cancel(cancelOrder({1}, {2}), out);
+
+        REQUIRE(out.size() == 2);
+
+        const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 0)};
+        CHECK(cancelledEvent.cancelledQuantity == types::Quantity{1});
+    }
+
+    SECTION("unknown order") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        out.clear();
+        // invalid clientId/clientOrderId
+        rb.cancel(cancelOrder({2}, {3}), out);
+
+        REQUIRE(out.size() == 1);
+
+        const auto& cancelRejected{
+            eventAt<events::CancelRejectedEvent>(out, 0)};
+        CHECK(cancelRejected.reason == types::RejectReason::UnknownOrder);
+    }
+
+    SECTION("finished orders are rejected") {
+        // cancel twice
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.cancel(cancelOrder({1}, {2}), out);
+        out.clear();
+        rb.cancel(cancelOrder({1}, {2}), out);
+
+        REQUIRE(out.size() == 1);
+        const auto& cancelRejectedTwice{
+            eventAt<events::CancelRejectedEvent>(out, 0)};
+        CHECK(cancelRejectedTwice.reason == types::RejectReason::UnknownOrder);
+
+        // filled orders
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Sell, price, {2}, {3}, {5}), out);
+        out.clear();
+        rb.cancel(cancelOrder({1}, {2}), out);
+
+        REQUIRE(out.size() == 1);
+        const auto& cancelRejectedFilled{
+            eventAt<events::CancelRejectedEvent>(out, 0)};
+        CHECK(cancelRejectedFilled.reason == types::RejectReason::UnknownOrder);
+    }
+
+    SECTION("wrong client cannot cancel order") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {1}), out);
+        out.clear();
+        // different clientId, same clientOrderId; expect reject
+        rb.cancel(cancelOrder({3}, {2}), out);
+
+        REQUIRE(out.size() == 1);
+        CHECK(rb.levelTotal(types::Side::Sell, price) == 1);
+
+        const auto& cancelRejected{
+            eventAt<events::CancelRejectedEvent>(out, 0)};
+        CHECK(cancelRejected.reason == types::RejectReason::UnknownOrder);
+    }
+
+    SECTION("cancelled order's Id can be reused") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {1}), out);
+        rb.cancel(cancelOrder({1}, {2}), out);
+        out.clear();
+
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {1}), out);
+
+        REQUIRE(out.size() == 2);
+        REQUIRE(rb.bestBid().has_value());
+        CHECK(*rb.bestBid() == price);
     }
 }
