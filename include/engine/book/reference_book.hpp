@@ -79,6 +79,9 @@ public:
     void add(const events::NewOrderCommand& command,
              std::vector<events::Event>& out);
 
+    void modify(const events::ModifyOrderCommand& command,
+                std::vector<events::Event>& out);
+
     void cancel(const events::CancelOrderCommand& command,
                 std::vector<events::Event>& out);
 

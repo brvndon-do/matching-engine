@@ -32,6 +32,19 @@ events::CancelOrderCommand cancelOrder(types::ClientId clientId,
     return {.clientOrderId = clientOrderId, .clientId = clientId};
 }
 
+// builds modify order
+events::ModifyOrderCommand modifyOrder(types::Price price,
+                                       types::ClientId clientId,
+                                       types::ClientOrderId clientOrderId,
+                                       types::Quantity quantity,
+                                       types::Side side) {
+    return {.price = price,
+            .clientOrderId = clientOrderId,
+            .clientId = clientId,
+            .quantity = quantity,
+            .side = side};
+}
+
 template <typename T>
 const T& eventAt(const std::vector<events::Event>& out, std::size_t index) {
     REQUIRE(index < out.size());
@@ -41,7 +54,7 @@ const T& eventAt(const std::vector<events::Event>& out, std::size_t index) {
 
 } // namespace
 
-TEST_CASE("engine::reference_book add resting orders", "[reference_book]") {
+TEST_CASE("engine::reference_book add orders", "[reference_book]") {
     book::ReferenceBook rb{};
     std::vector<events::Event> out;
 
@@ -151,7 +164,7 @@ TEST_CASE("engine::reference_book add resting orders", "[reference_book]") {
     }
 }
 
-TEST_CASE("engine::reference_book matching", "[reference_book]") {
+TEST_CASE("engine::reference_book match orders", "[reference_book]") {
     const types::Price price{100};
 
     book::ReferenceBook rb{};
@@ -377,7 +390,7 @@ TEST_CASE("engine::reference_book matching", "[reference_book]") {
     }
 }
 
-TEST_CASE("engine::reference_book handle ioc", "[reference_book]") {
+TEST_CASE("engine::reference_book ioc orders", "[reference_book]") {
     const types::Price price{100};
 
     book::ReferenceBook rb{};
@@ -456,7 +469,7 @@ TEST_CASE("engine::reference_book handle ioc", "[reference_book]") {
     }
 }
 
-TEST_CASE("engine::reference_book cancel", "[reference_book]") {
+TEST_CASE("engine::reference_book cancel orders", "[reference_book]") {
     const types::Price price{100};
 
     book::ReferenceBook rb{};
@@ -470,6 +483,10 @@ TEST_CASE("engine::reference_book cancel", "[reference_book]") {
         REQUIRE(out.size() == 2);
 
         const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 0)};
+        CHECK(cancelledEvent.orderId == types::OrderId{1});
+        CHECK(cancelledEvent.clientId == types::ClientId{1});
+        CHECK(cancelledEvent.clientOrderId == types::ClientOrderId{2});
+        CHECK(cancelledEvent.cancelledQuantity == types::Quantity{10});
         CHECK(cancelledEvent.reason == types::CancelReason::UserRequest);
 
         const auto& levelUpdate{eventAt<events::LevelUpdateEvent>(out, 1)};
@@ -579,5 +596,256 @@ TEST_CASE("engine::reference_book cancel", "[reference_book]") {
         REQUIRE(out.size() == 2);
         REQUIRE(rb.bestBid().has_value());
         CHECK(*rb.bestBid() == price);
+    }
+}
+
+TEST_CASE("engine::reference_book modify orders", "[reference_book]") {
+    const types::Price price{100};
+
+    book::ReferenceBook rb{};
+    std::vector<events::Event> out;
+
+    SECTION("quantity down; priority kept") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {5}), out);
+        out.clear();
+        rb.modify(modifyOrder(price, {1}, {2}, {2}, types::Side::Buy), out);
+
+        // Replaced, LevelUpdate
+        REQUIRE(out.size() == 2);
+
+        const auto& replaced{eventAt<events::ReplacedEvent>(out, 0)};
+        CHECK(replaced.orderId == types::OrderId{1});
+        CHECK(replaced.clientId == types::ClientId{1});
+        CHECK(replaced.clientOrderId == types::ClientOrderId{2});
+        CHECK(replaced.newPrice == price);
+        CHECK(replaced.newQuantity == types::Quantity{2});
+        CHECK(replaced.priorityKept == true);
+
+        const auto& levelUpdate{eventAt<events::LevelUpdateEvent>(out, 1)};
+        CHECK(levelUpdate.side == types::Side::Buy);
+        CHECK(levelUpdate.price == price);
+        CHECK(levelUpdate.total == 7);
+
+        out.clear();
+
+        // the modified order is still first in the queue, so it fills first
+        rb.add(makeOrder(types::Side::Sell, price, {3}, {4}, {2}), out);
+
+        REQUIRE(out.size() == 5);
+        const auto& restingFill{eventAt<events::FillEvent>(out, 2)};
+        CHECK(restingFill.clientId == types::ClientId{1});
+        CHECK(restingFill.clientOrderId == types::ClientOrderId{2});
+        CHECK(restingFill.leavesQuantity == types::Quantity{0});
+    }
+
+    SECTION("quantity up; priority lost") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {5}), out);
+        out.clear();
+        rb.modify(modifyOrder(price, {1}, {2}, {7}, types::Side::Buy), out);
+
+        // Replaced, LevelUpdate (removed), LevelUpdate (rests again)
+        REQUIRE(out.size() == 3);
+        CHECK(eventAt<events::ReplacedEvent>(out, 0).priorityKept == false);
+        CHECK(eventAt<events::LevelUpdateEvent>(out, 1).total == 5);
+        CHECK(eventAt<events::LevelUpdateEvent>(out, 2).total == 12);
+
+        out.clear();
+
+        // the modified order moved to the back, so the 2nd order fills first
+        rb.add(makeOrder(types::Side::Sell, price, {3}, {4}, {5}), out);
+
+        REQUIRE(out.size() == 5);
+        const auto& restingFill{eventAt<events::FillEvent>(out, 2)};
+        CHECK(restingFill.clientId == types::ClientId{2});
+        CHECK(restingFill.clientOrderId == types::ClientOrderId{3});
+    }
+
+    SECTION("price changed; priority lost") {
+        const types::Price changedPrice{105};
+
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {5}), out);
+        // already resting at the new price, so it is ahead of the modified
+        // order
+        rb.add(makeOrder(types::Side::Buy, changedPrice, {3}, {4}, {4}), out);
+        out.clear();
+
+        rb.modify(modifyOrder(changedPrice, {1}, {2}, {7}, types::Side::Buy),
+                  out);
+
+        // Replaced, LevelUpdate (old level), LevelUpdate (new level)
+        REQUIRE(out.size() == 3);
+
+        const auto& replaced{eventAt<events::ReplacedEvent>(out, 0)};
+        CHECK(replaced.orderId == types::OrderId{1});
+        CHECK(replaced.newPrice == changedPrice);
+        CHECK(replaced.newQuantity == types::Quantity{7});
+        CHECK(replaced.priorityKept == false);
+
+        const auto& oldLevel{eventAt<events::LevelUpdateEvent>(out, 1)};
+        CHECK(oldLevel.price == price);
+        CHECK(oldLevel.total == 5);
+
+        const auto& newLevel{eventAt<events::LevelUpdateEvent>(out, 2)};
+        CHECK(newLevel.price == changedPrice);
+        CHECK(newLevel.total == 11);
+
+        out.clear();
+
+        // the order that was already at 105 fills first
+        rb.add(makeOrder(types::Side::Sell, changedPrice, {4}, {5}, {4}), out);
+
+        REQUIRE(out.size() == 5);
+        const auto& restingFill{eventAt<events::FillEvent>(out, 2)};
+        CHECK(restingFill.clientId == types::ClientId{3});
+        CHECK(restingFill.clientOrderId == types::ClientOrderId{4});
+    }
+
+    SECTION("crosses, fully filled") {
+        const types::Price restingPrice{90};
+        const types::Price crossingPrice{105};
+
+        // sell at 100 (order id 1), buy at 90 (order id 2)
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, restingPrice, {2}, {3}, {5}), out);
+        out.clear();
+        rb.modify(modifyOrder(crossingPrice, {2}, {3}, {5}, types::Side::Buy),
+                  out);
+
+        // Replaced, LevelUpdate (buy, 0), Fill, Fill, Trade,
+        // LevelUpdate (sell, 0)
+        REQUIRE(out.size() == 6);
+        CHECK(eventAt<events::ReplacedEvent>(out, 0).priorityKept == false);
+
+        // trades at the resting sell's price, and the modified order keeps its
+        // engine order id
+        const auto& trade{eventAt<events::TradeEvent>(out, 4)};
+        CHECK(trade.price == price);
+        CHECK(trade.quantity == types::Quantity{5});
+        CHECK(trade.restingOrderId == types::OrderId{1});
+        CHECK(trade.aggressorOrderId == types::OrderId{2});
+        CHECK(trade.aggressorSide == types::Side::Buy);
+
+        // both orders are gone: the book is empty
+        CHECK(rb.bestBid() == std::nullopt);
+        CHECK(rb.bestAsk() == std::nullopt);
+    }
+
+    SECTION("crosses, partly filled") {
+        const types::Price restingPrice{90};
+
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, restingPrice, {2}, {3}, {3}), out);
+        out.clear();
+        // buy of 8 against a sell of 5: 3 left over
+        rb.modify(modifyOrder(price, {2}, {3}, {8}, types::Side::Buy), out);
+
+        // Replaced, LevelUpdate (buy 90, 0), Fill, Fill, Trade,
+        // LevelUpdate (sell, 0), LevelUpdate (buy 100, 3)
+        REQUIRE(out.size() == 7);
+        CHECK(eventAt<events::ReplacedEvent>(out, 0).priorityKept == false);
+
+        const auto& aggressorFill{eventAt<events::FillEvent>(out, 2)};
+        CHECK(aggressorFill.orderId == types::OrderId{2});
+        CHECK(aggressorFill.fillQuantity == types::Quantity{5});
+        CHECK(aggressorFill.leavesQuantity == types::Quantity{3});
+
+        const auto& leftover{eventAt<events::LevelUpdateEvent>(out, 6)};
+        CHECK(leftover.side == types::Side::Buy);
+        CHECK(leftover.price == price);
+        CHECK(leftover.total == 3);
+
+        CHECK(rb.bestBid() == price);
+        CHECK(rb.bestAsk() == std::nullopt);
+        CHECK(rb.levelTotal(types::Side::Buy, restingPrice) == 0);
+    }
+
+    SECTION("same price and quantity") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        out.clear();
+        rb.modify(modifyOrder(price, {1}, {2}, {5}, types::Side::Buy), out);
+
+        // the book did not change, so there is no LevelUpdate
+        REQUIRE(out.size() == 1);
+        CHECK(eventAt<events::ReplacedEvent>(out, 0).priorityKept == true);
+        CHECK(rb.levelTotal(types::Side::Buy, price) == 5);
+    }
+
+    SECTION("after partial fill") {
+        // sell of 10 with 4 filled: 6 open
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {10}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {4}), out);
+        out.clear();
+
+        // 8 is above the open 6 but below the original 10. Priority is lost
+        // only if the comparison uses the open quantity.
+        rb.modify(modifyOrder(price, {1}, {2}, {8}, types::Side::Sell), out);
+
+        // Replaced, LevelUpdate (removed), LevelUpdate (rests again)
+        REQUIRE(out.size() == 3);
+        CHECK(eventAt<events::ReplacedEvent>(out, 0).priorityKept == false);
+
+        // the new quantity is the new open quantity; the 4 already filled are
+        // not subtracted from it
+        CHECK(rb.levelTotal(types::Side::Sell, price) == 8);
+    }
+
+    SECTION("rejects") {
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        out.clear();
+
+        // both requests use a different price and quantity from the resting
+        // order, so a modify applied by mistake would change the book
+
+        // unknown order
+        rb.modify(modifyOrder({99}, {2}, {3}, {4}, types::Side::Buy), out);
+
+        REQUIRE(out.size() == 1);
+        const auto& unknownOrder{eventAt<events::ModifyRejectedEvent>(out, 0)};
+        CHECK(unknownOrder.clientId == types::ClientId{2});
+        CHECK(unknownOrder.clientOrderId == types::ClientOrderId{3});
+        CHECK(unknownOrder.reason == types::RejectReason::UnknownOrder);
+
+        out.clear();
+
+        // side does not match the resting order
+        rb.modify(modifyOrder({99}, {1}, {2}, {4}, types::Side::Sell), out);
+
+        REQUIRE(out.size() == 1);
+        const auto& invalidSide{eventAt<events::ModifyRejectedEvent>(out, 0)};
+        CHECK(invalidSide.clientId == types::ClientId{1});
+        CHECK(invalidSide.clientOrderId == types::ClientOrderId{2});
+        CHECK(invalidSide.reason == types::RejectReason::InvalidSide);
+
+        // the original order is unchanged
+        CHECK(rb.bestBid() == price);
+        CHECK(rb.bestAsk() == std::nullopt);
+        CHECK(rb.levelTotal(types::Side::Buy, price) == 5);
+    }
+
+    SECTION("order still cancellable after priority-lost modify") {
+        const types::Price changedPrice{105};
+
+        rb.add(makeOrder(types::Side::Buy, price, {1}, {2}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {2}, {3}, {5}), out);
+        rb.modify(modifyOrder(changedPrice, {1}, {2}, {7}, types::Side::Buy),
+                  out);
+
+        out.clear();
+
+        rb.cancel(cancelOrder({1}, {2}), out);
+
+        REQUIRE(out.size() == 2);
+
+        const auto& cancelledEvent{eventAt<events::CancelledEvent>(out, 0)};
+        CHECK(cancelledEvent.orderId == types::OrderId{1});
+        CHECK(cancelledEvent.cancelledQuantity == types::Quantity{7});
+        CHECK(cancelledEvent.reason == types::CancelReason::UserRequest);
+
+        // only the modified order is gone
+        CHECK(rb.levelTotal(types::Side::Buy, changedPrice) == 0);
+        CHECK(rb.levelTotal(types::Side::Buy, price) == 5);
     }
 }

@@ -160,6 +160,84 @@ void ReferenceBook::add(const events::NewOrderCommand& command,
 #endif
 }
 
+void ReferenceBook::modify(const events::ModifyOrderCommand& command,
+                           std::vector<events::Event>& out) {
+    OrderKey key{.clientOrderId = command.clientOrderId,
+                 .clientId = command.clientId};
+
+    auto indexIter{index_.find(key)};
+    if (indexIter == index_.end()) {
+        out.push_back(events::ModifyRejectedEvent{
+            .clientOrderId = command.clientOrderId,
+            .clientId = command.clientId,
+            .reason = types::RejectReason::UnknownOrder});
+
+        return;
+    }
+
+    Locator locator{indexIter->second};
+    types::OrderId orderId{locator.iter->orderId};
+
+    if (command.side != locator.side) {
+        out.push_back(events::ModifyRejectedEvent{
+            .clientOrderId = command.clientOrderId,
+            .clientId = command.clientId,
+            .reason = types::RejectReason::InvalidSide});
+
+        return;
+    }
+
+    bool priorityKept{command.price == locator.price &&
+                      (command.quantity <= locator.iter->openQuantity)};
+
+    out.push_back(events::ReplacedEvent{.newPrice = command.price,
+                                        .orderId = orderId,
+                                        .clientOrderId = command.clientOrderId,
+                                        .clientId = command.clientId,
+                                        .newQuantity = command.quantity,
+                                        .priorityKept = priorityKept});
+
+    if (priorityKept) {
+        Level& level{command.side == types::Side::Buy ? bids_[command.price]
+                                                      : asks_[command.price]};
+
+        const types::Quantity reduction{locator.iter->openQuantity -
+                                        command.quantity};
+        level.total -= reduction.value;
+        locator.iter->openQuantity = command.quantity;
+
+        if (reduction.value > 0)
+            out.push_back(events::LevelUpdateEvent{.price = command.price,
+                                                   .total = level.total,
+                                                   .side = command.side});
+    } else {
+        if (command.side == types::Side::Buy)
+            removeOrder(bids_, locator, out);
+        else
+            removeOrder(asks_, locator, out);
+
+        events::NewOrderCommand newOrderCommand{.price = command.price,
+                                                .clientOrderId =
+                                                    command.clientOrderId,
+                                                .clientId = command.clientId,
+                                                .quantity = command.quantity,
+                                                .side = command.side,
+                                                .tif = types::TimeInForce::Gfd};
+
+        types::Quantity remaining{
+            command.side == types::Side::Buy
+                ? matchAgainst(asks_, newOrderCommand, orderId, out)
+                : matchAgainst(bids_, newOrderCommand, orderId, out)};
+
+        if (remaining.value > 0)
+            restOrder(newOrderCommand, orderId, remaining, out);
+    }
+
+#ifndef NDEBUG
+    checkInvariants();
+#endif
+}
+
 void ReferenceBook::cancel(const events::CancelOrderCommand& command,
                            std::vector<events::Event>& out) {
     OrderKey key{.clientOrderId = command.clientOrderId,
