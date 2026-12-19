@@ -23,6 +23,13 @@ struct Accepted {
     std::byte _reserved0[15]{};
 };
 
+static_assert(offsetof(Accepted, header) == 0);
+static_assert(offsetof(Accepted, clientOrderId) == 16);
+static_assert(offsetof(Accepted, orderId) == 24);
+static_assert(offsetof(Accepted, price) == 32);
+static_assert(offsetof(Accepted, clientId) == 40);
+static_assert(offsetof(Accepted, quantity) == 44);
+static_assert(offsetof(Accepted, side) == 48);
 static_assert(OutboundReportsWireMessage<Accepted>);
 
 struct Fill {
@@ -38,6 +45,14 @@ struct Fill {
     std::byte _reserved0[11]{};
 };
 
+static_assert(offsetof(Fill, header) == 0);
+static_assert(offsetof(Fill, fillPrice) == 16);
+static_assert(offsetof(Fill, clientOrderId) == 24);
+static_assert(offsetof(Fill, orderId) == 32);
+static_assert(offsetof(Fill, clientId) == 40);
+static_assert(offsetof(Fill, fillQuantity) == 44);
+static_assert(offsetof(Fill, leavesQuantity) == 48);
+static_assert(offsetof(Fill, isAggressor) == 52);
 static_assert(OutboundReportsWireMessage<Fill>);
 
 struct Cancelled {
@@ -51,6 +66,11 @@ struct Cancelled {
     std::byte _reserved0[23]{};
 };
 
+static_assert(offsetof(Cancelled, header) == 0);
+static_assert(offsetof(Cancelled, clientOrderId) == 16);
+static_assert(offsetof(Cancelled, orderId) == 24);
+static_assert(offsetof(Cancelled, clientId) == 32);
+static_assert(offsetof(Cancelled, reason) == 40);
 static_assert(OutboundReportsWireMessage<Cancelled>);
 
 struct Replaced {
@@ -65,6 +85,13 @@ struct Replaced {
     std::byte _reserved0[15]{};
 };
 
+static_assert(offsetof(Replaced, header) == 0);
+static_assert(offsetof(Replaced, clientOrderId) == 16);
+static_assert(offsetof(Replaced, orderId) == 24);
+static_assert(offsetof(Replaced, newPrice) == 32);
+static_assert(offsetof(Replaced, clientId) == 40);
+static_assert(offsetof(Replaced, newQuantity) == 44);
+static_assert(offsetof(Replaced, priorityKept) == 48);
 static_assert(OutboundReportsWireMessage<Replaced>);
 
 template <types::OutboundReportsMessageType Tag> struct RejectMessage {
@@ -82,6 +109,18 @@ using CancelReject =
 using ModifyReject =
     RejectMessage<types::OutboundReportsMessageType::ModifyReject>;
 
+static_assert(
+    offsetof(RejectMessage<types::OutboundReportsMessageType::Rejected>,
+             header) == 0);
+static_assert(
+    offsetof(RejectMessage<types::OutboundReportsMessageType::Rejected>,
+             clientOrderId) == 16);
+static_assert(
+    offsetof(RejectMessage<types::OutboundReportsMessageType::Rejected>,
+             clientId) == 24);
+static_assert(
+    offsetof(RejectMessage<types::OutboundReportsMessageType::Rejected>,
+             reason) == 28);
 static_assert(OutboundReportsWireMessage<Rejected>);
 static_assert(OutboundReportsWireMessage<CancelReject>);
 static_assert(OutboundReportsWireMessage<ModifyReject>);

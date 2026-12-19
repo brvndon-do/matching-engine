@@ -238,6 +238,20 @@ TEST_CASE("engine::reference_book match orders", "[reference_book]") {
         CHECK(rb.levelTotal(types::Side::Sell, price) == 6);
     }
 
+    SECTION("partial match keeps its place in queue") {
+        rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {10}), out);
+        rb.add(makeOrder(types::Side::Sell, price, {2}, {3}, {5}), out);
+        rb.add(makeOrder(types::Side::Buy, price, {3}, {4}, {4}), out);
+        out.clear();
+        rb.add(makeOrder(types::Side::Buy, price, {4}, {5}, {3}), out);
+
+        REQUIRE(out.size() == 5);
+
+        const auto& restingFillEvent{eventAt<events::FillEvent>(out, 2)};
+        CHECK(restingFillEvent.clientId == types::ClientId{1});
+        CHECK(restingFillEvent.leavesQuantity == types::Quantity{3});
+    }
+
     SECTION("leftover rests") {
         // sell of 4 at 100
         rb.add(makeOrder(types::Side::Sell, price, {1}, {2}, {4}), out);
