@@ -1,3 +1,5 @@
+// TODO: maybe move this file under src/book; update CMakeLists.txt
+
 #include <algorithm>
 #include <cassert>
 #include <cstddef>

@@ -7,9 +7,10 @@
 
 namespace engine::protocol::outbound::reports {
 
-template <typename T>
+template <typename TStruct>
 concept OutboundReportsWireMessage =
-    wire::WireMessage<T> && sizeof(T) == wire::kOutboundReportMessageSize;
+    wire::WireMessage<TStruct> &&
+    sizeof(TStruct) == wire::kOutboundReportMessageSize;
 
 struct Accepted {
     wire::OutboundMessageHeader<types::OutboundReportsMessageType> header{
@@ -70,6 +71,7 @@ static_assert(offsetof(Cancelled, header) == 0);
 static_assert(offsetof(Cancelled, clientOrderId) == 16);
 static_assert(offsetof(Cancelled, orderId) == 24);
 static_assert(offsetof(Cancelled, clientId) == 32);
+static_assert(offsetof(Cancelled, cancelledQuantity) == 36);
 static_assert(offsetof(Cancelled, reason) == 40);
 static_assert(OutboundReportsWireMessage<Cancelled>);
 

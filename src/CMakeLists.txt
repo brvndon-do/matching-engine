@@ -1,4 +1,4 @@
-add_library(engine_core STATIC reference_book.cpp)
+add_library(engine_core STATIC reference_book.cpp output_encoder.cpp)
 
 target_include_directories(engine_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 

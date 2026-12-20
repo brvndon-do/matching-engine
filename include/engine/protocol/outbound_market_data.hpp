@@ -7,9 +7,10 @@
 
 namespace engine::protocol::outbound::market_data {
 
-template <typename T>
+template <typename TStruct>
 concept OutboundMarketDataWireMessage =
-    wire::WireMessage<T> && sizeof(T) == wire::kOutboundMarketDataMessageSize;
+    wire::WireMessage<TStruct> &&
+    sizeof(TStruct) == wire::kOutboundMarketDataMessageSize;
 
 struct Trade {
     wire::OutboundMessageHeader<types::OutboundMarketDataMessageType> header{
@@ -22,6 +23,12 @@ struct Trade {
     std::byte _reserved0[19]{};
 };
 
+static_assert(offsetof(Trade, header) == 0);
+static_assert(offsetof(Trade, price) == 16);
+static_assert(offsetof(Trade, restingOrderId) == 24);
+static_assert(offsetof(Trade, aggressorOrderId) == 32);
+static_assert(offsetof(Trade, quantity) == 40);
+static_assert(offsetof(Trade, aggressorSide) == 44);
 static_assert(OutboundMarketDataWireMessage<Trade>);
 
 struct SnapshotEnd {
@@ -31,6 +38,8 @@ struct SnapshotEnd {
     std::byte _reserved0[44]{};
 };
 
+static_assert(offsetof(SnapshotEnd, header) == 0);
+static_assert(offsetof(SnapshotEnd, levelsSent) == 16);
 static_assert(OutboundMarketDataWireMessage<SnapshotEnd>);
 
 template <types::OutboundMarketDataMessageType Tag> struct UpdateMessage {
@@ -48,6 +57,10 @@ using LevelUpdate =
 using SnapshotLevel =
     UpdateMessage<types::OutboundMarketDataMessageType::SnapshotLevel>;
 
+static_assert(offsetof(LevelUpdate, header) == 0);
+static_assert(offsetof(LevelUpdate, price) == 16);
+static_assert(offsetof(LevelUpdate, totalQuantity) == 24);
+static_assert(offsetof(LevelUpdate, side) == 32);
 static_assert(OutboundMarketDataWireMessage<LevelUpdate>);
 static_assert(OutboundMarketDataWireMessage<SnapshotLevel>);
 } // namespace engine::protocol::outbound::market_data
