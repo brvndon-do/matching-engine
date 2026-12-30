@@ -1,0 +1,3 @@
+add_executable(scenario2bin main.cpp)
+
+target_link_libraries(scenario2bin PRIVATE engine_tools engine_warnings)

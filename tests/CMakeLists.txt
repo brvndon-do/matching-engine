@@ -9,9 +9,9 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(Catch2)
 
-add_executable(engine_tests test_engine_protocol.cpp test_reference_book.cpp test_types.cpp)
+add_executable(engine_tests test_engine_protocol.cpp test_reference_book.cpp test_types.cpp test_scenario.cpp)
 
-target_link_libraries(engine_tests PRIVATE engine_core engine_warnings Catch2::Catch2WithMain)
+target_link_libraries(engine_tests PRIVATE engine_core engine_tools engine_warnings Catch2::Catch2WithMain)
 
 include(Catch)
 catch_discover_tests(engine_tests)
